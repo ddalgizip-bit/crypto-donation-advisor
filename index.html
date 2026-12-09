@@ -52,9 +52,16 @@
 
     <div class="card">
       <form class="ask" id="askForm" autocomplete="off">
-        <input type="text" id="q" placeholder="예) 받은 코인을 보유했다가 나중에 팔아도 되나요?" aria-label="질문">
+        <div class="ask-wrap">
+          <input type="text" id="q" placeholder="예) 받은 코인을 보유했다가 나중에 팔아도 되나요?"
+                 aria-label="질문" role="combobox" aria-expanded="false"
+                 aria-controls="sugg" aria-autocomplete="list">
+          <div class="sugg" id="sugg" role="listbox" hidden></div>
+        </div>
         <button class="btn pri" type="submit">물어보기</button>
       </form>
+      <p class="askhint">입력칸을 누르면 <strong>미리 적어 둔 질문 목록</strong>이 열립니다.
+        비워 둔 채로 「물어보기」를 눌러도 예시 질문이 그대로 실행됩니다.</p>
       <div class="chips" id="chips"></div>
       <div id="ansArea" class="ans"></div>
 

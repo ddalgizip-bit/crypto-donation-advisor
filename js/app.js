@@ -94,8 +94,15 @@
 
   $('askForm').addEventListener('submit', function (e) {
     e.preventDefault();
+    hideSugg();
     var v = $('q').value.trim();
-    if (v) renderAnswer(v);
+    /* 비어 있으면 입력칸에 흐리게 적힌 예시 질문을 그대로 쓴다 */
+    if (!v) {
+      v = ($('q').getAttribute('placeholder') || '').replace(/^예\)\s*/, '').trim();
+      if (!v) return;
+      $('q').value = v;
+    }
+    renderAnswer(v);
   });
 
   document.addEventListener('click', function (e) {
@@ -104,6 +111,96 @@
     $('q').value = b.getAttribute('data-s');
     go('ask');
     renderAnswer(b.getAttribute('data-s'));
+  });
+
+  /* ── 미리 적어 둔 질문 목록 ──────────────────────── */
+  var qEl = $('q'), suggEl = $('sugg'), selIdx = -1, composing = false, pool = [];
+
+  function buildPool() {
+    pool = KB.topics.map(function (t) { return { text: t.title, cat: t.cat, id: t.id }; });
+  }
+
+  function matches(v) {
+    v = (v || '').trim();
+    if (!v) return pool.slice(0, 8);
+    var hits = E.search(v).map(function (r) {
+      return { text: r.topic.title, cat: r.topic.cat, id: r.topic.id };
+    });
+    if (hits.length) return hits.slice(0, 8);
+    /* 엔진이 못 찾으면 제목 부분일치로 한 번 더 */
+    var lower = v.toLowerCase();
+    return pool.filter(function (p) { return p.text.toLowerCase().indexOf(lower) !== -1; }).slice(0, 8);
+  }
+
+  function showSugg() {
+    var list = matches(qEl.value), typed = qEl.value.trim();
+    selIdx = -1;
+    if (!list.length) {
+      suggEl.innerHTML = '<div class="none">맞는 질문을 찾지 못했습니다. 그대로 물어보셔도 됩니다.</div>';
+    } else {
+      suggEl.innerHTML =
+        '<div class="sugg-h">' + (typed ? '이런 질문을 찾으시나요' : '미리 적어 둔 질문') + '</div>' +
+        list.map(function (p, i) {
+          return '<button type="button" role="option" data-pick="' + esc(p.text) + '" data-i="' + i + '">' +
+                 '<span class="c">' + esc(p.cat) + '</span>' + esc(p.text) + '</button>';
+        }).join('');
+    }
+    suggEl.hidden = false;
+    qEl.setAttribute('aria-expanded', 'true');
+  }
+
+  function hideSugg() {
+    suggEl.hidden = true;
+    qEl.setAttribute('aria-expanded', 'false');
+    selIdx = -1;
+  }
+
+  function move(step) {
+    var btns = suggEl.querySelectorAll('button[data-pick]');
+    if (!btns.length) return;
+    if (selIdx >= 0 && btns[selIdx]) btns[selIdx].classList.remove('sel');
+    selIdx += step;
+    if (selIdx < 0) selIdx = btns.length - 1;
+    if (selIdx >= btns.length) selIdx = 0;
+    btns[selIdx].classList.add('sel');
+    btns[selIdx].scrollIntoView({ block: 'nearest' });
+  }
+
+  function pick(text) {
+    qEl.value = text;
+    hideSugg();
+    renderAnswer(text);
+  }
+
+  qEl.addEventListener('focus', showSugg);
+  qEl.addEventListener('click', showSugg);
+  qEl.addEventListener('compositionstart', function () { composing = true; });
+  qEl.addEventListener('compositionend', function () { composing = false; showSugg(); });
+  qEl.addEventListener('input', function () { if (!composing) showSugg(); });
+
+  qEl.addEventListener('keydown', function (e) {
+    if (suggEl.hidden) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); showSugg(); }
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Escape') { hideSugg(); }
+    else if (e.key === 'Enter' && selIdx >= 0 && !composing) {
+      var b = suggEl.querySelectorAll('button[data-pick]')[selIdx];
+      if (b) { e.preventDefault(); pick(b.getAttribute('data-pick')); }
+    }
+  });
+
+  suggEl.addEventListener('mousedown', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-pick]') : null;
+    if (!b) return;
+    e.preventDefault();            /* blur 보다 먼저 처리 */
+    pick(b.getAttribute('data-pick'));
+  });
+
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('.ask-wrap')) hideSugg();
   });
 
   /* ── 자가진단 ────────────────────────────────────── */
@@ -327,7 +424,7 @@
   $('ver').textContent = KB.meta.version;
   $('nTopics').textContent = KB.topics.length;
   $('nSources').textContent = Object.keys(KB.sources).length;
-  renderChips(); renderChecks(); renderTimeline(); renderStages(); renderSources(); renderProviders();
+  buildPool(); renderChips(); renderChecks(); renderTimeline(); renderStages(); renderSources(); renderProviders();
   var h = location.hash.slice(1);
   if (['ask','check','time','list','src'].indexOf(h) !== -1) go(h);
 })();
