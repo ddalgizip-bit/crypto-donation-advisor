@@ -1,7 +1,7 @@
 /* 화면 로직 */
 (function () {
   'use strict';
-  var KB = window.KB, E = window.Engine;
+  var KB = window.KB, E = window.Engine, PROV = window.PROVIDERS;
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -15,18 +15,21 @@
     } catch (e) { return v === undefined ? null : false; }
   }
   function drop(k) { try { localStorage.removeItem('adv.' + k); } catch (e) {} }
+  function provById(id) {
+    for (var i = 0; i < PROV.length; i++) if (PROV[i].id === id) return PROV[i];
+    return PROV[0];
+  }
 
   /* ── 탭 ──────────────────────────────────────────── */
   var tabs = document.querySelectorAll('.tabs button');
   function go(name) {
     for (var i = 0; i < tabs.length; i++) {
-      var on = tabs[i].getAttribute('data-tab') === name;
-      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+      tabs[i].setAttribute('aria-selected', tabs[i].getAttribute('data-tab') === name ? 'true' : 'false');
     }
     var ps = document.querySelectorAll('.panel');
     for (var j = 0; j < ps.length; j++) ps[j].classList.toggle('on', ps[j].id === 'p-' + name);
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
   for (var t = 0; t < tabs.length; t++) {
     tabs[t].addEventListener('click', function () { go(this.getAttribute('data-tab')); });
@@ -56,55 +59,51 @@
     }).join('');
   }
 
+  function chipsOf(list) {
+    return list.map(function (x) {
+      return '<button class="chip" type="button" data-s="' + esc(x.topic.title) + '">' +
+             esc(x.topic.title) + '</button>';
+    }).join('');
+  }
+
   function renderAnswer(q) {
     var r = E.answer(q), out = $('ansArea');
     if (!r.ok) {
-      var near = r.results.length
-        ? '<div class="blk"><h4>비슷한 주제</h4><div class="related">' +
-          r.results.map(function (x) {
-            return '<button class="chip" type="button" data-s="' + esc(x.topic.title) + '">' +
-                   esc(x.topic.title) + '</button>';
-          }).join('') + '</div></div>'
-        : '';
       out.innerHTML =
         '<div class="note hold"><strong>근거자료 부족</strong><br>' +
         '이 지식베이스에서 답할 근거를 찾지 못했습니다. 추측으로 답하지 않습니다. ' +
-        '질문을 조금 다르게 적어 보시거나, 아래 심화 질문 기능을 쓰시거나, 소관 부서·전문가에게 확인하십시오.</div>' + near;
+        '질문을 조금 다르게 적어 보시거나, 아래 심화 질문 기능을 쓰시거나, 소관 부서와 전문가에게 확인하십시오.</div>' +
+        (r.results.length ? '<div class="blk"><h4>비슷한 주제</h4><div class="related">' +
+          chipsOf(r.results) + '</div></div>' : '');
+      out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       return;
     }
     var tp = r.best.topic;
-    var rel = r.related.length
-      ? '<div class="blk"><h4>이어서 볼 만한 주제</h4><div class="related">' +
-        r.related.map(function (x) {
-          return '<button class="chip" type="button" data-s="' + esc(x.topic.title) + '">' +
-                 esc(x.topic.title) + '</button>';
-        }).join('') + '</div></div>'
-      : '';
     out.innerHTML =
-      '<div class="card" style="margin-top:0">' +
-        '<span class="cat">' + esc(tp.cat) + '</span>' +
-        '<h3>' + esc(tp.title) + '</h3>' +
-        '<div class="body">' + esc(tp.answer) + '</div>' +
-        '<div class="blk"><h4>근거</h4>' + srcHtml(tp.basis) + '</div>' +
-        '<div class="blk"><h4>다음 단계</h4><ul class="clean">' +
-          tp.next.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') +
-        '</ul></div>' + rel +
-      '</div>';
+      '<span class="cat">' + esc(tp.cat) + '</span>' +
+      '<h3>' + esc(tp.title) + '</h3>' +
+      '<div class="body">' + esc(tp.answer) + '</div>' +
+      '<div class="blk"><h4>근거</h4>' + srcHtml(tp.basis) + '</div>' +
+      '<div class="blk"><h4>다음 단계</h4><ul class="clean">' +
+        tp.next.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') +
+      '</ul></div>' +
+      (r.related.length ? '<div class="blk"><h4>이어서 볼 만한 주제</h4><div class="related">' +
+        chipsOf(r.related) + '</div></div>' : '');
+    out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   $('askForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var v = $('q').value.trim();
-    if (!v) return;
-    renderAnswer(v);
+    if (v) renderAnswer(v);
   });
 
   document.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('[data-s]') : null;
     if (!b) return;
     $('q').value = b.getAttribute('data-s');
-    renderAnswer(b.getAttribute('data-s'));
     go('ask');
+    renderAnswer(b.getAttribute('data-s'));
   });
 
   /* ── 자가진단 ────────────────────────────────────── */
@@ -114,10 +113,9 @@
         (c.critical ? '<span class="req">필수</span>' : '') + '</div>' +
         '<div class="qb">' + esc(c.basis) + '</div>' +
         '<div class="opts">' +
-          ['y:예','n:아니오','u:모름'].map(function (o) {
-            var p = o.split(':');
-            return '<label><input type="radio" name="' + c.id + '" value="' + p[0] + '"' +
-                   (p[0] === 'u' ? ' checked' : '') + '><span>' + p[1] + '</span></label>';
+          [['y','예'],['n','아니오'],['u','모름']].map(function (o) {
+            return '<label><input type="radio" name="' + c.id + '" value="' + o[0] + '"' +
+                   (o[0] === 'u' ? ' checked' : '') + '><span>' + o[1] + '</span></label>';
           }).join('') +
         '</div></div>';
     }).join('');
@@ -131,12 +129,12 @@
     }
     var d = E.diagnose(ans);
 
-    function list(title, arr, cls) {
+    function list(title, arr) {
       if (!arr.length) return '';
       return '<div class="blk"><h4>' + esc(title) + '</h4><ul class="clean">' +
         arr.map(function (c) {
           return '<li><strong>' + esc(c.q) + '</strong><br>' + esc(c.fail) +
-                 '<br><span class="mono" style="font-size:11.5px;color:var(--ink3)">' + esc(c.basis) + '</span></li>';
+                 '<br><span class="mono" style="color:var(--ink3)">' + esc(c.basis) + '</span></li>';
         }).join('') + '</ul></div>';
     }
 
@@ -145,12 +143,12 @@
         '<div class="mk">' + esc(d.verdict) + '</div>' +
         '<div><div class="vt">' + esc(d.label) + '</div><div class="vl">' + esc(d.lead) + '</div></div>' +
       '</div>' +
-      '<div class="card" style="margin-top:14px">' +
-        '<div class="mono" style="font-size:12.5px;color:var(--ink3)">응답 ' + d.answered + ' / ' + d.total + '</div>' +
+      '<div class="card" style="margin-top:16px">' +
+        '<span class="keystate">응답 ' + d.answered + ' / ' + d.total + '</span>' +
         list('먼저 해결해야 할 필수 항목', d.failedCritical) +
         list('보완이 필요한 항목', d.failedOther) +
         list('확인되지 않은 항목', d.unknown) +
-        '<div class="note" style="margin-top:16px">이 진단은 공개된 가이드라인 요건을 기준으로 한 자가점검입니다. ' +
+        '<div class="note" style="margin-top:22px">이 진단은 공개된 가이드라인 요건을 기준으로 한 자가점검입니다. ' +
         '실제 수령 가능 여부는 은행의 실명계정 연결 심사에서 결정됩니다.</div>' +
       '</div>';
     $('diagOut').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -172,15 +170,12 @@
   }
 
   /* ── 체크리스트 ──────────────────────────────────── */
-  function ckKey(si, ii) { return 'ck.' + si + '.' + ii; }
-
   function updateProg() {
-    var boxes = document.querySelectorAll('#stages input[type=checkbox]');
-    var done = 0;
+    var boxes = document.querySelectorAll('#stages input[type=checkbox]'), done = 0;
     for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) done++;
     var pct = boxes.length ? Math.round(done / boxes.length * 100) : 0;
     $('prog').style.width = pct + '%';
-    $('progTxt').textContent = done + ' / ' + boxes.length + ' 완료 (' + pct + '%)';
+    $('progTxt').textContent = done + ' / ' + boxes.length + ' 완료 · ' + pct + '%';
   }
 
   function renderStages() {
@@ -189,7 +184,7 @@
       return '<div class="stage"><div class="stage-h"><span class="n">' + esc(s.id) +
         '</span><h3>' + esc(s.name) + '</h3></div>' +
         s.items.map(function (it, ii) {
-          var k = ckKey(si, ii), on = !!saved[k];
+          var k = 'ck.' + si + '.' + ii, on = !!saved[k];
           return '<label class="ck' + (on ? ' done' : '') + '" data-k="' + k + '">' +
             '<input type="checkbox"' + (on ? ' checked' : '') + '>' +
             '<span><span class="t">' + esc(it.t) + '</span>' +
@@ -220,51 +215,74 @@
 
   /* ── 근거자료 ────────────────────────────────────── */
   function renderSources() {
-    var keys = Object.keys(KB.sources);
-    $('srcList').innerHTML = keys.map(function (k) {
+    $('srcList').innerHTML = Object.keys(KB.sources).map(function (k) {
       var s = KB.sources[k];
       var nm = s.url ? '<a href="' + esc(s.url) + '" rel="noopener" target="_blank">' + esc(s.name) + '</a>'
                      : esc(s.name);
-      return '<div class="src" style="padding:12px 0"><span class="g ' + esc(s.grade) + '">' + esc(s.grade) + '</span>' +
+      return '<div class="src" style="padding:14px 0"><span class="g ' + esc(s.grade) + '">' + esc(s.grade) + '</span>' +
         '<span><strong>' + nm + '</strong>' +
-        '<div class="loc" style="font-size:12.8px">' + esc(s.org) + ' · ' + esc(s.type) +
+        '<div class="loc" style="font-size:13px">' + esc(s.org) + ' · ' + esc(s.type) +
           (s.eff ? ' · 시행 ' + esc(s.eff) : '') + '</div>' +
-          (s.note ? '<div style="font-size:12.8px;color:var(--ink2);margin-top:4px">' + esc(s.note) + '</div>' : '') +
+          (s.note ? '<div style="font-size:13.4px;color:var(--ink2);margin-top:5px">' + esc(s.note) + '</div>' : '') +
         '</span></div>';
     }).join('');
   }
 
   /* ── 심화 질문 (BYOK) ────────────────────────────── */
-  function kbContext(q) {
-    var res = E.search(q).slice(0, 4);
-    var parts = res.map(function (r) {
-      var t = r.topic;
-      return '[' + t.cat + '] ' + t.title + '\n' + t.answer + '\n근거: ' +
-        t.basis.map(function (b) { return (KB.sources[b.s] ? KB.sources[b.s].name : b.s) + ' ' + b.loc; }).join(' / ');
-    });
-    return parts.join('\n\n---\n\n');
+  function renderProviders() {
+    $('prov').innerHTML = PROV.map(function (p) {
+      return '<option value="' + p.id + '">' + esc(p.name) + (p.free ? ' — 무료 가능' : ' — 유료') + '</option>';
+    }).join('');
+    $('freeTable').innerHTML = PROV.filter(function (p) { return p.free; }).map(function (p) {
+      return '<tr><td><strong>' + esc(p.name) + '</strong>' +
+        (p.recommend ? ' <span class="free">추천</span>' : '') +
+        '<div class="mono" style="color:var(--ink3);font-size:11.5px;margin-top:3px">' + esc(p.model) + '</div></td>' +
+        '<td><a href="' + esc(p.keyUrl) + '" rel="noopener" target="_blank">키 발급</a></td>' +
+        '<td style="color:var(--ink2)">' + esc(p.note) + '</td></tr>';
+    }).join('');
+    syncHint();
   }
 
+  function syncHint() {
+    var p = provById($('prov').value);
+    $('provHint').innerHTML = esc(p.keyHint) + ' <a href="' + esc(p.keyUrl) +
+      '" rel="noopener" target="_blank">키 발급 페이지 열기</a> · 모델 <span class="mono">' + esc(p.model) + '</span>';
+    var saved = store('keys') || {};
+    $('key').value = saved[p.id] || '';
+    keyState();
+  }
+  $('prov').addEventListener('change', syncHint);
+
   function keyState() {
-    var has = !!store('apikey');
-    $('keyState').textContent = has ? '키가 이 브라우저에 저장되어 있습니다' : '저장된 키 없음';
-    if (has && !$('key').value) $('key').value = store('apikey');
+    var saved = store('keys') || {}, p = provById($('prov').value);
+    $('keyState').textContent = saved[p.id] ? '이 브라우저에 저장된 키를 쓰는 중입니다' : '저장된 키 없음';
   }
 
   $('keySave').addEventListener('click', function () {
     var v = $('key').value.trim();
     if (!v) { alert('키를 먼저 입력하십시오.'); return; }
-    store('apikey', v); keyState();
+    var m = store('keys') || {}; m[$('prov').value] = v; store('keys', m); keyState();
     alert('이 브라우저에만 저장했습니다. 공용 PC라면 사용 후 지워 주십시오.');
   });
   $('keyClear').addEventListener('click', function () {
-    drop('apikey'); $('key').value = ''; keyState();
+    var m = store('keys') || {}; delete m[$('prov').value]; store('keys', m);
+    $('key').value = ''; keyState();
   });
 
+  function kbContext(q) {
+    return E.search(q).slice(0, 4).map(function (r) {
+      var t = r.topic;
+      return '[' + t.cat + '] ' + t.title + '\n' + t.answer + '\n근거: ' +
+        t.basis.map(function (b) {
+          return (KB.sources[b.s] ? KB.sources[b.s].name : b.s) + ' ' + b.loc;
+        }).join(' / ');
+    }).join('\n\n---\n\n');
+  }
+
   $('llmGo').addEventListener('click', function () {
-    var q = $('q').value.trim(), key = $('key').value.trim(), prov = $('prov').value;
-    if (!q) { alert('위 상담 입력란에 질문을 적어 주십시오.'); return; }
-    if (!key) { alert('API 키를 입력하십시오.'); return; }
+    var q = $('q').value.trim(), key = $('key').value.trim(), p = provById($('prov').value);
+    if (!q) { alert('위 상담 입력란에 질문을 먼저 적어 주십시오.'); go('ask'); $('q').focus(); return; }
+    if (!key) { alert('API 키를 입력하십시오. 아래 표에서 무료로 발급받을 수 있습니다.'); return; }
 
     var sys = '당신은 한국 비영리법인의 가상자산·디지털자산 기부 실무를 돕는 상담자입니다. ' +
       '아래 참고자료는 공개된 법령과 가이드라인에서 정리한 것입니다. ' +
@@ -274,47 +292,42 @@
       '[참고자료]\n' + (kbContext(q) || '(관련 항목 없음)');
 
     var out = $('llmOut');
-    out.innerHTML = '<div class="llm-out">답변을 받고 있습니다…</div>';
+    out.innerHTML = '<div class="llm-out">' + esc(p.name) + '에 묻고 있습니다…</div>';
+    var req = p.build(key, sys, q);
 
-    var url, headers, body;
-    if (prov === 'anthropic') {
-      url = 'https://api.anthropic.com/v1/messages';
-      headers = { 'content-type': 'application/json', 'x-api-key': key,
-                  'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
-      body = { model: 'claude-sonnet-5', max_tokens: 1500, system: sys,
-               messages: [{ role: 'user', content: q }] };
-    } else {
-      url = 'https://api.openai.com/v1/chat/completions';
-      headers = { 'content-type': 'application/json', authorization: 'Bearer ' + key };
-      body = { model: 'gpt-4o-mini', max_tokens: 1500,
-               messages: [{ role: 'system', content: sys }, { role: 'user', content: q }] };
-    }
-
-    fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+    fetch(req.url, { method:'POST', headers:req.headers, body:JSON.stringify(req.body) })
+      .then(function (r) { return r.text().then(function (txt) {
+        var j = null; try { j = JSON.parse(txt); } catch (e) {}
+        return { ok:r.ok, status:r.status, j:j, raw:txt };
+      }); })
       .then(function (res) {
         if (!res.ok) {
-          var m = (res.j && res.j.error && res.j.error.message) || '요청이 거부되었습니다.';
-          out.innerHTML = '<div class="note warn"><strong>요청 실패</strong><br>' + esc(m) + '</div>';
+          var m = (res.j && (res.j.error && (res.j.error.message || res.j.error)) || res.j && res.j.detail)
+                  || res.raw.slice(0, 220);
+          out.innerHTML = '<div class="note warn"><strong>요청이 거부되었습니다 (HTTP ' + res.status + ')</strong><br>' +
+            esc(typeof m === 'string' ? m : JSON.stringify(m)) +
+            '<br><br>키가 맞는지, 무료 한도가 남았는지 확인해 보십시오.</div>';
           return;
         }
-        var text = prov === 'anthropic'
-          ? (res.j.content || []).map(function (c) { return c.text || ''; }).join('')
-          : (res.j.choices && res.j.choices[0] && res.j.choices[0].message.content) || '';
+        var text = p.read(res.j || {});
         out.innerHTML = '<div class="llm-out">' + esc(text || '(빈 응답)') + '</div>' +
-          '<div class="note" style="margin-top:10px">이 답변은 외부 모델이 생성한 것입니다. ' +
-          '위 지식베이스 답변과 달리 재현되지 않을 수 있으니, 조문은 원문으로 확인하십시오.</div>';
+          '<div class="note" style="margin-top:12px">이 답변은 <strong>' + esc(p.name) +
+          '</strong>이(가) 생성한 것입니다. 위 지식베이스 답변과 달리 매번 같은 결과가 나오지 않을 수 있으니, ' +
+          '조문은 반드시 원문으로 확인하십시오.</div>';
       })
       .catch(function (err) {
-        out.innerHTML = '<div class="note warn"><strong>연결 실패</strong><br>' + esc(err.message) +
-          '<br>브라우저에서 직접 호출하므로 사업자가 차단하거나 CORS 정책에 막힐 수 있습니다.</div>';
+        out.innerHTML = '<div class="note warn"><strong>연결하지 못했습니다</strong><br>' + esc(err.message) +
+          '<br><br>브라우저에서 직접 호출하므로 사업자가 차단했거나 네트워크가 막혔을 수 있습니다. ' +
+          '다른 제공사를 선택해 보십시오.</div>';
       });
   });
 
   /* ── 시작 ────────────────────────────────────────── */
   $('asof').textContent = KB.meta.asOf;
   $('ver').textContent = KB.meta.version;
-  renderChips(); renderChecks(); renderTimeline(); renderStages(); renderSources(); keyState();
+  $('nTopics').textContent = KB.topics.length;
+  $('nSources').textContent = Object.keys(KB.sources).length;
+  renderChips(); renderChecks(); renderTimeline(); renderStages(); renderSources(); renderProviders();
   var h = location.hash.slice(1);
-  if (['ask', 'check', 'time', 'list', 'src'].indexOf(h) !== -1) go(h);
+  if (['ask','check','time','list','src'].indexOf(h) !== -1) go(h);
 })();
