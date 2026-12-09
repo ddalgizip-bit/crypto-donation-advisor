@@ -66,6 +66,7 @@
     }).join('');
   }
 
+  var lastTopic = null;
   function renderAnswer(q) {
     var r = E.answer(q), out = $('ansArea');
     if (!r.ok) {
@@ -79,6 +80,7 @@
       return;
     }
     var tp = r.best.topic;
+    lastTopic = tp;
     out.innerHTML =
       '<span class="cat">' + esc(tp.cat) + '</span>' +
       '<h3>' + esc(tp.title) + '</h3>' +
@@ -88,7 +90,9 @@
         tp.next.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') +
       '</ul></div>' +
       (r.related.length ? '<div class="blk"><h4>이어서 볼 만한 주제</h4><div class="related">' +
-        chipsOf(r.related) + '</div></div>' : '');
+        chipsOf(r.related) + '</div></div>' : '') +
+      '<div class="btnrow"><button class="btn sm" type="button" data-act="saveAns">이 답변 저장</button>' +
+      '<span class="keystate">워드에 붙여 쓸 수 있는 파일로 받습니다</span></div>';
     out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
@@ -218,6 +222,7 @@
     }).join('');
   }
 
+  var lastDiag = null;
   $('diagGo').addEventListener('click', function () {
     var ans = {}, i;
     for (i = 0; i < KB.checks.length; i++) {
@@ -225,6 +230,8 @@
       ans[KB.checks[i].id] = sel ? sel.value : 'u';
     }
     var d = E.diagnose(ans);
+    lastDiag = d;
+    $('diagSave').hidden = false;
 
     function list(title, arr) {
       if (!arr.length) return '';
@@ -252,17 +259,37 @@
   });
 
   $('diagReset').addEventListener('click', function () {
-    renderChecks(); $('diagOut').innerHTML = '';
+    renderChecks(); $('diagOut').innerHTML = ''; lastDiag = null; $('diagSave').hidden = true;
+  });
+  $('diagSave').addEventListener('click', function () {
+    if (lastDiag) w_Exporter().diagDoc(lastDiag);
   });
 
   /* ── 타임라인 ────────────────────────────────────── */
+  function orgLink(e) {
+    var a = e.org && KB.agencies[e.org];
+    if (!a) return '';
+    return '<a class="tl-org" href="' + esc(a.url) + '" rel="noopener" target="_blank" title="' +
+      esc(a.role) + '">' + esc(a.name) + ' ' + esc(a.site) + '</a>';
+  }
+
+  function renderAgencies() {
+    var el = $('agList'); if (!el) return;
+    el.innerHTML = Object.keys(KB.agencies).map(function (k) {
+      var a = KB.agencies[k];
+      return '<div class="ag"><div class="nm"><b>' + esc(a.name) + '</b><span>' + esc(a.dept) + '</span></div>' +
+        '<div class="ro">' + esc(a.role) + '<br>' +
+        '<a href="' + esc(a.url) + '" rel="noopener" target="_blank">' + esc(a.site) + ' 바로가기</a></div></div>';
+    }).join('');
+  }
+
   function renderTimeline() {
     $('tl').innerHTML = KB.timeline.map(function (e) {
       return '<div class="tl-item' + (e.key ? ' key' : '') + '">' +
         '<span class="tl-date">' + esc(e.date) + '</span>' +
         '<span class="tl-tag">' + esc(e.tag) + '</span>' +
         '<div class="tl-title">' + esc(e.title) + '</div>' +
-        '<div class="tl-body">' + esc(e.body) + '</div></div>';
+        '<div class="tl-body">' + esc(e.body) + '</div>' + orgLink(e) + '</div>';
     }).join('');
   }
 
@@ -419,12 +446,23 @@
       });
   });
 
+  /* ── 문서 저장 ───────────────────────────────────── */
+  function w_Exporter() { return window.Exporter; }
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-act="saveAns"]') : null;
+    if (b && lastTopic) w_Exporter().answerDoc(lastTopic);
+  });
+  $('tlSave').addEventListener('click', function () { w_Exporter().timelineDoc(); });
+  $('ckSave').addEventListener('click', function () { w_Exporter().listDoc(store('checklist') || {}); });
+  $('allSave').addEventListener('click', function () { w_Exporter().allDoc(store('checklist') || {}); });
+
   /* ── 시작 ────────────────────────────────────────── */
   $('asof').textContent = KB.meta.asOf;
   $('ver').textContent = KB.meta.version;
   $('nTopics').textContent = KB.topics.length;
   $('nSources').textContent = Object.keys(KB.sources).length;
-  buildPool(); renderChips(); renderChecks(); renderTimeline(); renderStages(); renderSources(); renderProviders();
+  buildPool(); renderChips(); renderChecks(); renderTimeline(); renderStages(); renderSources(); renderAgencies(); renderProviders();
   var h = location.hash.slice(1);
   if (['ask','check','time','list','src'].indexOf(h) !== -1) go(h);
 })();
